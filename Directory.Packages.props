@@ -7,7 +7,7 @@
     <PackageVersion Include="MessagePack" Version="3.1.12" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="11.0.100" />
     <PackageVersion Include="JetBrains.Annotations" Version="2026.2.0" />
-    <PackageVersion Include="Novolis.Transports.LocalIpc" Version="2026.1.*" />
+    <PackageVersion Include="Novolis.Transports.LocalIpc" Version="2027.0.*" />
     <PackageVersion Include="TUnit" Version="1.75.0" />
   </ItemGroup>
 </Project>
