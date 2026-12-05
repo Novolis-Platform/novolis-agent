@@ -22,9 +22,7 @@ public static class AgentSchemaValidator
     {
         error = "";
         if (schema.ValueKind != JsonValueKind.Object)
-        {
             return true;
-        }
 
         if (instance.ValueKind != JsonValueKind.Object)
         {
@@ -32,30 +30,47 @@ public static class AgentSchemaValidator
             return false;
         }
 
-        if (schema.TryGetProperty("required", out var required) && required.ValueKind == JsonValueKind.Array)
+        if (!TryValidateRequiredArguments(schema, instance, out error))
+            return false;
+
+        return TryValidateDeclaredProperties(schema, instance, out error);
+    }
+
+    private static bool TryValidateRequiredArguments(
+        JsonElement schema,
+        JsonElement instance,
+        out string error)
+    {
+        error = "";
+        if (!schema.TryGetProperty("required", out var required) || required.ValueKind != JsonValueKind.Array)
+            return true;
+
+        foreach (var name in required.EnumerateArray())
         {
-            foreach (var name in required.EnumerateArray())
+            var key = name.GetString();
+            if (string.IsNullOrEmpty(key) || !TryGet(instance, key, out _))
             {
-                var key = name.GetString();
-                if (string.IsNullOrEmpty(key) || !TryGet(instance, key, out _))
-                {
-                    error = $"Missing required argument '{key}'.";
-                    return false;
-                }
+                error = $"Missing required argument '{key}'.";
+                return false;
             }
         }
 
+        return true;
+    }
+
+    private static bool TryValidateDeclaredProperties(
+        JsonElement schema,
+        JsonElement instance,
+        out string error)
+    {
+        error = "";
         if (!schema.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
-        {
             return true;
-        }
 
         foreach (var prop in properties.EnumerateObject())
         {
             if (!TryGet(instance, prop.Name, out var value))
-            {
                 continue;
-            }
 
             var expected = prop.Value.TryGetProperty("type", out var typeEl) ? typeEl.GetString() : "string";
             if (!Matches(expected, value))
