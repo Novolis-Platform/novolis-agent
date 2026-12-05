@@ -144,65 +144,156 @@ public sealed class AgentMcpStdioTransport : IAsyncDisposable, IAgentTransport
 
     private async Task<object> HandleToolCallAsync(JsonElement paramsEl, CancellationToken cancellationToken)
     {
-        var name = paramsEl.ValueKind == JsonValueKind.Object && paramsEl.TryGetProperty("name", out var n)
-            ? n.GetString() ?? ""
-            : "";
-        var arguments = paramsEl.ValueKind == JsonValueKind.Object && paramsEl.TryGetProperty("arguments", out var a)
-            ? a
-            : default;
-
-        object payload;
-        if (name.Equals($"{_definition.SurfaceId}_watch", StringComparison.Ordinal))
-        {
-            payload = _broker.Open(AgentJsonDispatcher.ParseWatch(arguments), _sink);
-        }
-        else if (name.Equals($"{_definition.SurfaceId}_unwatch", StringComparison.Ordinal))
-        {
-            var watchId = arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("watchId", out var id) ? id.GetString() ?? "" : "";
-            payload = _broker.Close(watchId, _sink);
-        }
-        else if (name.Equals($"{_definition.SurfaceId}_watch_next", StringComparison.Ordinal))
-        {
-            var watchId = arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("watchId", out var id) ? id.GetString() ?? "" : "";
-            var max = arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("maxEvents", out var maxEl) && maxEl.TryGetInt32(out var parsed) ? parsed : 16;
-            payload = await _broker.PollAsync(watchId, max, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
-        }
-        else if (name.EndsWith("_hello", StringComparison.Ordinal))
-        {
-            payload = _host.Hello();
-        }
-        else if (name.EndsWith("_snapshot", StringComparison.Ordinal))
-        {
-            payload = _host.Snapshot();
-        }
-        else if (name.EndsWith("_actions", StringComparison.Ordinal))
-        {
-            payload = _host.Actions();
-        }
-        else if (name.EndsWith("_command", StringComparison.Ordinal))
-        {
-            payload = _host.Execute(AgentJsonDispatcher.ParseCommand(arguments));
-        }
-        else if (name.EndsWith("_continue", StringComparison.Ordinal))
-        {
-            payload = _host.Continue();
-        }
-        else if (name.EndsWith("_subscribe", StringComparison.Ordinal))
-        {
-            payload = Subscribe();
-        }
-        else if (FindAction(name) is { } action)
-        {
-            payload = _host.Execute(CommandFor(action, arguments));
-        }
-        else
-        {
-            throw new InvalidOperationException($"Unknown MCP tool '{name}'.");
-        }
-
+        var (name, arguments) = ParseToolCall(paramsEl);
+        var payload = await InvokeToolAsync(name, arguments, cancellationToken).ConfigureAwait(false);
         var json = JsonSerializer.Serialize(payload, AgentJson.Options);
         return new { content = new object[] { new { type = "text", text = json } } };
     }
+
+    private static (string Name, JsonElement Arguments) ParseToolCall(JsonElement paramsEl)
+    {
+        if (paramsEl.ValueKind != JsonValueKind.Object)
+            return (string.Empty, default);
+
+        var name = paramsEl.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+        var arguments = paramsEl.TryGetProperty("arguments", out var a) ? a : default;
+        return (name, arguments);
+    }
+
+    private async Task<object> InvokeToolAsync(string name, JsonElement arguments, CancellationToken cancellationToken)
+    {
+        if (name.Equals($"{_definition.SurfaceId}_watch_next", StringComparison.Ordinal))
+        {
+            return await _broker.PollAsync(
+                ReadWatchId(arguments),
+                ReadMaxEvents(arguments),
+                TimeSpan.FromSeconds(2),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (TryInvokeWatchTool(name, arguments, out var watchPayload))
+            return watchPayload!;
+
+        if (TryHostHello(name, out var hello))
+            return hello!;
+        if (TryHostSnapshot(name, out var snapshot))
+            return snapshot!;
+        if (TryHostActions(name, out var actions))
+            return actions!;
+        if (TryHostCommand(name, arguments, out var command))
+            return command!;
+        if (TryHostContinue(name, out var continued))
+            return continued!;
+        if (TryHostSubscribe(name, out var subscribed))
+            return subscribed!;
+
+        if (FindAction(name) is { } action)
+            return _host.Execute(CommandFor(action, arguments));
+
+        throw new InvalidOperationException($"Unknown MCP tool '{name}'.");
+    }
+
+    private bool TryInvokeWatchTool(string name, JsonElement arguments, out object? payload)
+    {
+        if (name.Equals($"{_definition.SurfaceId}_watch", StringComparison.Ordinal))
+        {
+            payload = _broker.Open(AgentJsonDispatcher.ParseWatch(arguments), _sink);
+            return true;
+        }
+
+        if (name.Equals($"{_definition.SurfaceId}_unwatch", StringComparison.Ordinal))
+        {
+            payload = _broker.Close(ReadWatchId(arguments), _sink);
+            return true;
+        }
+
+        payload = null;
+        return false;
+    }
+
+    private bool TryHostHello(string name, out object? payload)
+    {
+        if (!name.EndsWith("_hello", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = _host.Hello();
+        return true;
+    }
+
+    private bool TryHostSnapshot(string name, out object? payload)
+    {
+        if (!name.EndsWith("_snapshot", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = _host.Snapshot();
+        return true;
+    }
+
+    private bool TryHostActions(string name, out object? payload)
+    {
+        if (!name.EndsWith("_actions", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = _host.Actions();
+        return true;
+    }
+
+    private bool TryHostCommand(string name, JsonElement arguments, out object? payload)
+    {
+        if (!name.EndsWith("_command", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = _host.Execute(AgentJsonDispatcher.ParseCommand(arguments));
+        return true;
+    }
+
+    private bool TryHostContinue(string name, out object? payload)
+    {
+        if (!name.EndsWith("_continue", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = _host.Continue();
+        return true;
+    }
+
+    private bool TryHostSubscribe(string name, out object? payload)
+    {
+        if (!name.EndsWith("_subscribe", StringComparison.Ordinal))
+        {
+            payload = null;
+            return false;
+        }
+
+        payload = Subscribe();
+        return true;
+    }
+
+    private static string ReadWatchId(JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty("watchId", out var id)
+            ? id.GetString() ?? ""
+            : "";
+
+    private static int ReadMaxEvents(JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object
+        && arguments.TryGetProperty("maxEvents", out var maxEl)
+        && maxEl.TryGetInt32(out var parsed)
+            ? parsed
+            : 16;
 
     private AgentAction? FindAction(string toolName)
     {

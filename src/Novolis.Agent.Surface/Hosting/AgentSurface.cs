@@ -51,57 +51,13 @@ public sealed class AgentSurface : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(definition);
 
         var surface = Create(host, definition);
-        var any = false;
-
-        if (definition.IsIpcEnabledByEnvironment())
-        {
-            var ipc = AgentLocalIpcTransport.Attach(host, definition, preferredIpcAddress, surface.Broker);
-            surface.LocalIpc = ipc;
-            surface._hosts.Add(ipc);
-            any = true;
-        }
-
-        if (definition.IsHttpEnabledByEnvironment())
-        {
-            var http = AgentHttpHost.Attach(host, definition, broker: surface.Broker);
-            surface.Http = http;
-            surface._hosts.Add(http);
-            any = true;
-        }
-
-        if (definition.IsTcpEnabledByEnvironment())
-        {
-            var tcp = AgentTcpJsonlHost.Attach(host, definition, broker: surface.Broker);
-            surface.Tcp = tcp;
-            surface._hosts.Add(tcp);
-            any = true;
-        }
-
-        if (definition.IsRpcEnabledByEnvironment())
-        {
-            var rpc = AgentJsonRpcHost.Attach(host, definition, broker: surface.Broker);
-            surface.Rpc = rpc;
-            surface._hosts.Add(rpc);
-            any = true;
-        }
-
-        if (definition.IsMcpEnabledByEnvironment())
-        {
-            var mcp = new AgentMcpStdioTransport(host, definition, broker: surface.Broker);
-            _ = mcp.StartAsync();
-            surface.Mcp = mcp;
-            surface._hosts.Add(mcp);
-            any = true;
-        }
-
-        if (definition.IsStdioEnabledByEnvironment())
-        {
-            var stdio = new AgentStdioHost(host, broker: surface.Broker);
-            _ = stdio.StartAsync();
-            surface.Stdio = stdio;
-            surface._hosts.Add(stdio);
-            any = true;
-        }
+        var any =
+            AttachEnvTransport(surface, definition.IsIpcEnabledByEnvironment(), () => AttachIpc(surface, host, definition, preferredIpcAddress))
+            | AttachEnvTransport(surface, definition.IsHttpEnabledByEnvironment(), () => AttachHttp(surface, host, definition, httpPort: null))
+            | AttachEnvTransport(surface, definition.IsTcpEnabledByEnvironment(), () => AttachTcp(surface, host, definition, tcpPort: null))
+            | AttachEnvTransport(surface, definition.IsRpcEnabledByEnvironment(), () => AttachRpc(surface, host, definition, rpcPort: null))
+            | AttachEnvTransport(surface, definition.IsMcpEnabledByEnvironment(), () => AttachMcp(surface, host, definition))
+            | AttachEnvTransport(surface, definition.IsStdioEnabledByEnvironment(), () => AttachStdio(surface, host));
 
         return Finish(surface, any);
     }
@@ -117,99 +73,13 @@ public sealed class AgentSurface : IAsyncDisposable
         options ??= new AgentAttachOptions();
 
         var surface = Create(host, definition);
-        var any = false;
-
-        if (options.EnableIpc)
-        {
-            try
-            {
-                var ipc = AgentLocalIpcTransport.Attach(host, definition, options.IpcAddress, surface.Broker);
-                surface.LocalIpc = ipc;
-                surface._hosts.Add(ipc);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
-
-        if (options.EnableHttp)
-        {
-            try
-            {
-                var http = AgentHttpHost.Attach(host, definition, options.HttpPort, surface.Broker);
-                surface.Http = http;
-                surface._hosts.Add(http);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
-
-        if (options.EnableTcp)
-        {
-            try
-            {
-                var tcp = AgentTcpJsonlHost.Attach(host, definition, options.TcpPort, surface.Broker);
-                surface.Tcp = tcp;
-                surface._hosts.Add(tcp);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
-
-        if (options.EnableRpc)
-        {
-            try
-            {
-                var rpc = AgentJsonRpcHost.Attach(host, definition, options.RpcPort, surface.Broker);
-                surface.Rpc = rpc;
-                surface._hosts.Add(rpc);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
-
-        if (options.EnableMcpStdio)
-        {
-            try
-            {
-                var mcp = new AgentMcpStdioTransport(host, definition, broker: surface.Broker);
-                _ = mcp.StartAsync();
-                surface.Mcp = mcp;
-                surface._hosts.Add(mcp);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
-
-        if (options.EnableStdio)
-        {
-            try
-            {
-                var stdio = new AgentStdioHost(host, broker: surface.Broker);
-                _ = stdio.StartAsync();
-                surface.Stdio = stdio;
-                surface._hosts.Add(stdio);
-                any = true;
-            }
-            catch
-            {
-                // ignore per-transport bind failures
-            }
-        }
+        var any =
+            TryAttachTransport(options.EnableIpc, () => AttachIpc(surface, host, definition, options.IpcAddress))
+            | TryAttachTransport(options.EnableHttp, () => AttachHttp(surface, host, definition, options.HttpPort))
+            | TryAttachTransport(options.EnableTcp, () => AttachTcp(surface, host, definition, options.TcpPort))
+            | TryAttachTransport(options.EnableRpc, () => AttachRpc(surface, host, definition, options.RpcPort))
+            | TryAttachTransport(options.EnableMcpStdio, () => AttachMcp(surface, host, definition))
+            | TryAttachTransport(options.EnableStdio, () => AttachStdio(surface, host));
 
         return Finish(surface, any);
     }
@@ -233,12 +103,95 @@ public sealed class AgentSurface : IAsyncDisposable
     private static AgentSurface? Finish(AgentSurface surface, bool any)
     {
         if (any)
-        {
             return surface;
-        }
 
         surface.Broker?.Dispose();
         surface.Broker = null;
         return null;
+    }
+
+    private static bool AttachEnvTransport(AgentSurface surface, bool enabled, Action attach)
+    {
+        if (!enabled)
+            return false;
+
+        attach();
+        return true;
+    }
+
+    private static bool TryAttachTransport(bool enabled, Action attach)
+    {
+        if (!enabled)
+            return false;
+
+        try
+        {
+            attach();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void AttachIpc(
+        AgentSurface surface,
+        IAgentHost host,
+        AgentSurfaceDefinition definition,
+        string? ipcAddress)
+    {
+        var ipc = AgentLocalIpcTransport.Attach(host, definition, ipcAddress, surface.Broker);
+        surface.LocalIpc = ipc;
+        surface._hosts.Add(ipc);
+    }
+
+    private static void AttachHttp(
+        AgentSurface surface,
+        IAgentHost host,
+        AgentSurfaceDefinition definition,
+        int? httpPort)
+    {
+        var http = AgentHttpHost.Attach(host, definition, httpPort, surface.Broker);
+        surface.Http = http;
+        surface._hosts.Add(http);
+    }
+
+    private static void AttachTcp(
+        AgentSurface surface,
+        IAgentHost host,
+        AgentSurfaceDefinition definition,
+        int? tcpPort)
+    {
+        var tcp = AgentTcpJsonlHost.Attach(host, definition, tcpPort, surface.Broker);
+        surface.Tcp = tcp;
+        surface._hosts.Add(tcp);
+    }
+
+    private static void AttachRpc(
+        AgentSurface surface,
+        IAgentHost host,
+        AgentSurfaceDefinition definition,
+        int? rpcPort)
+    {
+        var rpc = AgentJsonRpcHost.Attach(host, definition, rpcPort, surface.Broker);
+        surface.Rpc = rpc;
+        surface._hosts.Add(rpc);
+    }
+
+    private static void AttachMcp(AgentSurface surface, IAgentHost host, AgentSurfaceDefinition definition)
+    {
+        var mcp = new AgentMcpStdioTransport(host, definition, broker: surface.Broker);
+        _ = mcp.StartAsync();
+        surface.Mcp = mcp;
+        surface._hosts.Add(mcp);
+    }
+
+    private static void AttachStdio(AgentSurface surface, IAgentHost host)
+    {
+        var stdio = new AgentStdioHost(host, broker: surface.Broker);
+        _ = stdio.StartAsync();
+        surface.Stdio = stdio;
+        surface._hosts.Add(stdio);
     }
 }
