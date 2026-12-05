@@ -2,6 +2,7 @@
   "packages": {
     "Novolis.Agent.Core": { "path": "src/Novolis.Agent.Core" },
     "Novolis.Agent.Surface": { "path": "src/Novolis.Agent.Surface" },
-    "Novolis.Agent.Testing": { "path": "src/Novolis.Agent.Testing" }
+    "Novolis.Agent.Testing": { "path": "src/Novolis.Agent.Testing" },
+    "Novolis.Logging.Agent": { "path": "src/Novolis.Logging.Agent" }
   }
 }

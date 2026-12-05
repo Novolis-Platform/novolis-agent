@@ -14,5 +14,6 @@
     <ProjectReference Include="..\..\src\Novolis.Agent.Core\Novolis.Agent.Core.csproj" />
     <ProjectReference Include="..\..\src\Novolis.Agent.Surface\Novolis.Agent.Surface.csproj" />
     <ProjectReference Include="..\..\src\Novolis.Agent.Testing\Novolis.Agent.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Novolis.Logging.Agent\Novolis.Logging.Agent.csproj" />
   </ItemGroup>
 </Project>
