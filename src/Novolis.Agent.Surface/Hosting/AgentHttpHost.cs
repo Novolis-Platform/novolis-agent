@@ -46,7 +46,21 @@ public sealed class AgentHttpHost : IAsyncDisposable, IAgentTransport
         _host.Decision += _onDecision;
         _host.Changed += _onChanged;
         _host.ActionResult += _onActionResult;
-        _listener.Start();
+        try
+        {
+            _listener.Start();
+        }
+        catch
+        {
+            _host.Decision -= _onDecision;
+            _host.Changed -= _onChanged;
+            _host.ActionResult -= _onActionResult;
+            try { _listener.Close(); } catch { /* ignore */ }
+            if (_ownsBroker)
+                _broker.Dispose();
+            throw;
+        }
+
         _loop = Task.Run(() => ListenAsync(_cts.Token));
         WriteMarkers();
     }

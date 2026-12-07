@@ -1,3 +1,4 @@
+using System.Net;
 using Novolis.Agent.Core;
 using Novolis.Agent.Surface;
 using Novolis.Agent.Testing;
@@ -51,6 +52,41 @@ public sealed class AgentSurfaceAttachTests
             Environment.SetEnvironmentVariable(def.HttpPortEnv, null);
             Environment.SetEnvironmentVariable(def.TcpPortEnv, null);
             Environment.SetEnvironmentVariable(def.RpcPortEnv, null);
+        }
+    }
+
+    [Test]
+    public async Task TryAttachFromEnvironment_skips_a_busy_http_port()
+    {
+        var def = AgentSurfaceDefinition.From<IUnitSurface>();
+        var host = new FakeAgentHost();
+        var port = AgentTestPorts.GetFreePort();
+        using var blocker = new HttpListener();
+        blocker.Prefixes.Add($"http://127.0.0.1:{port}/");
+        blocker.Start();
+
+        Environment.SetEnvironmentVariable(def.EnableEnv, "1");
+        Environment.SetEnvironmentVariable(def.IpcEnableEnv, "1");
+        Environment.SetEnvironmentVariable(def.HttpEnableEnv, "1");
+        Environment.SetEnvironmentVariable(def.HttpPortEnv, port.ToString());
+        Environment.SetEnvironmentVariable(def.TcpEnableEnv, "0");
+        Environment.SetEnvironmentVariable(def.RpcEnableEnv, "0");
+        try
+        {
+            await using var surface = AgentSurface.TryAttachFromEnvironment(host, def, $"novolis-test-{Guid.NewGuid():N}");
+            await Assert.That(surface).IsNotNull();
+            await Assert.That(surface!.Http).IsNull();
+            await Assert.That(surface.LocalIpc).IsNotNull();
+        }
+        finally
+        {
+            blocker.Close();
+            Environment.SetEnvironmentVariable(def.EnableEnv, null);
+            Environment.SetEnvironmentVariable(def.IpcEnableEnv, null);
+            Environment.SetEnvironmentVariable(def.HttpEnableEnv, null);
+            Environment.SetEnvironmentVariable(def.HttpPortEnv, null);
+            Environment.SetEnvironmentVariable(def.TcpEnableEnv, null);
+            Environment.SetEnvironmentVariable(def.RpcEnableEnv, null);
         }
     }
 

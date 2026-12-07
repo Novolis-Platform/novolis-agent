@@ -112,11 +112,9 @@ public sealed class AgentSurface : IAsyncDisposable
 
     private static bool AttachEnvTransport(AgentSurface surface, bool enabled, Action attach)
     {
-        if (!enabled)
-            return false;
-
-        attach();
-        return true;
+        _ = surface;
+        // A busy localhost port must not take down the host. AttachAll already skips those failures.
+        return TryAttachTransport(enabled, attach);
     }
 
     private static bool TryAttachTransport(bool enabled, Action attach)
