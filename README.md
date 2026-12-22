@@ -59,6 +59,18 @@ Live **Agent Surface** control for running apps: attributed catalogs, OpenAPI-cl
 | `Novolis.Agent.Core` | `IAgentHost`, duplex frames, DTOs, `agent.*` method names |
 | `Novolis.Agent.Surface` | Definition, document, announce, AttachAll transports |
 | `Novolis.Agent.Testing` | Fake host and in-memory channel |
+| `Novolis.Agent.Orchestration` | Provider-neutral task dispatch, Cursor CLI adapter, worktrees, quality gates, and MCP host |
+
+## Orchestration
+
+The local orchestration executable exposes the control plane to Codex over MCP:
+
+```powershell
+pwsh -File .\scripts\register-codex-orchestrator.ps1
+dotnet run --project .\src\Novolis.Agent.Orchestrator -- doctor
+```
+
+See [orchestration](docs/orchestration.md) for provider setup, task dispatch, worktree isolation, and quality gates.
 
 ## Build
 

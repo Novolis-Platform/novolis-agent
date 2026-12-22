@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Novolis.Agent.Core/Novolis.Agent.Core.csproj" />
+    <Project Path="src/Novolis.Agent.Orchestration/Novolis.Agent.Orchestration.csproj" />
+    <Project Path="src/Novolis.Agent.Orchestrator/Novolis.Agent.Orchestrator.csproj" />
     <Project Path="src/Novolis.Agent.Surface/Novolis.Agent.Surface.csproj" />
     <Project Path="src/Novolis.Agent.Testing/Novolis.Agent.Testing.csproj" />
     <Project Path="src/Novolis.Logging.Agent/Novolis.Logging.Agent.csproj" />
