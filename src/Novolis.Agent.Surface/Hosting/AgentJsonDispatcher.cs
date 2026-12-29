@@ -117,6 +117,20 @@ public static class AgentJsonDispatcher
         SetString(source, "displayMode", v => cmd.DisplayMode = v);
         SetString(source, "indices", v => cmd.Indices = v);
         SetBool(source, "additive", v => cmd.Additive = v);
+        SetString(source, "key", v => cmd.Key = v);
+        SetString(source, "value", v => cmd.Value = v);
+
+        foreach (var prop in source.EnumerateObject())
+        {
+            if (cmd.Params.ContainsKey(prop.Name))
+                continue;
+            if (prop.Name is "actionId" or "params" or "arguments" or "correlationId"
+                or "expectedRevision" or "approvalToken" or "command")
+                continue;
+            cmd.Params[prop.Name] = prop.Value.ValueKind == JsonValueKind.String
+                ? prop.Value.GetString() ?? ""
+                : prop.Value.ToString();
+        }
 
         return cmd;
     }
